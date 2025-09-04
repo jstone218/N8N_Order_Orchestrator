@@ -1,0 +1,614 @@
+{
+  "name": "Order Orchestrator",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -944,
+        80
+      ],
+      "id": "81259403-5ed5-4a6f-9201-fc82782d13a4",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "SalesOrderNumber",
+        "include": "allOtherFields",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        160,
+        80
+      ],
+      "id": "4bc7c197-568c-4f89-8176-67c53603c68d",
+      "name": "Split Out",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: your example payload arrives as 1 item\n//        items[0].json.value is the array of orders\nconst out = [];\nfor (const input of items) {\n  const payloads = Array.isArray(input.json) ? input.json : [input.json];\n  for (const p of payloads) {\n    const orders = Array.isArray(p.value) ? p.value : [];\n    for (const order of orders) {\n      out.push({ json: order }); // one item per order\n    }\n  }\n}\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -64,
+        80
+      ],
+      "id": "d8e119e8-b606-473e-b0de-6eb65437deb7",
+      "name": "JsonParse_1"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.environment }}/data/SalesOrderHeadersV2?$filter=SalesOrderStatus%20eq%20Microsoft.Dynamics.DataEntities.SalesStatus%27Backorder%27%20and%20SalesType%20eq%20Microsoft.Dynamics.DataEntities.SalesType%27Sales%27%20and%20eSolFulfillmentStatus%20eq%20Microsoft.Dynamics.DataEntities.eSolFulfillmentStatus%27Draft%27&$select=SalesOrderNumber,DeliveryReasonCode,eSolFulfillmentStatus&$top=10",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -320,
+        112
+      ],
+      "id": "da51848a-9c2b-4370-afce-e0a89b73a381",
+      "name": "HTTP Request SalesOrder Header",
+      "retryOnFail": false,
+      "alwaysOutputData": false,
+      "notesInFlow": false,
+      "credentials": {
+        "oAuth2Api": {
+          "id": "cn7MCLl9v50tsWog",
+          "name": "D365FO_TEST"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $('environment settings').item.json.environment }}/data/SalesOrderLines?$filter=SalesOrderNumber%20eq%20'{{ $json.SalesOrderNumber }}'&cross-company=true&$select=SalesOrderNumber,ItemNumber,LineNumber,OrderedSalesQuantity\n",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        832,
+        272
+      ],
+      "id": "e2fc5e1a-c9b0-4200-b67f-d87fa1e7cc74",
+      "name": "HTTP Request SalesLine",
+      "credentials": {
+        "oAuth2Api": {
+          "id": "cn7MCLl9v50tsWog",
+          "name": "D365FO_TEST"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "807f839f-6a2a-4b43-8ce4-0bf7b0d683f7",
+              "leftValue": "={{ $json.DeliveryReasonCode }}",
+              "rightValue": "101",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "d0fcdd3f-60e8-48f2-95c8-6fe91a0e8179",
+              "leftValue": "={{ $json.DeliveryReasonCode }}",
+              "rightValue": "102",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        384,
+        80
+      ],
+      "id": "7cd0204b-9a60-4072-b8a2-0ed1072583cc",
+      "name": "Delivery_ReasonCode"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f5bc675a-329f-4ab4-8e48-95140b7630f3",
+              "leftValue": "={{ $json.TotalQtyOrdered }}",
+              "rightValue": 8,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1280,
+        272
+      ],
+      "id": "7e0556ee-9551-4c27-9106-761afdc3f1cf",
+      "name": "TotalOrderedQty"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $('environment settings').item.json.environment }}/data/SalesOrderHeadersV2(SalesOrderNumber='{{ $json.SalesOrderNumber }}',dataAreaId='2000')",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "eSolFulfillmentStatus",
+              "value": "NoFulfilment"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        608,
+        -112
+      ],
+      "id": "c0d19137-5f1b-43ea-84c5-d23e3fef2ccd",
+      "name": "PATCH NO FULFILLMENT",
+      "credentials": {
+        "oAuth2Api": {
+          "id": "cn7MCLl9v50tsWog",
+          "name": "D365FO_TEST"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $('environment settings').item.json.environment }}/data/SalesOrderHeadersV2(SalesOrderNumber='{{ $json.SalesOrderNumber }}',dataAreaId='2000')",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "eSolFulfillmentStatus",
+              "value": "InProgress"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        608,
+        80
+      ],
+      "id": "951f466c-e64d-4ad8-9e44-4a949724a465",
+      "name": "PATCH InProgress",
+      "credentials": {
+        "oAuth2Api": {
+          "id": "cn7MCLl9v50tsWog",
+          "name": "D365FO_TEST"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input can be:\n//  A) one item where items[0].json.value = array of lines, or\n//  B) items[] already one item per line\n// Output: one item per order with Lines[] + rollups (only requested fields)\n\nfunction normalizeToLines(items) {\n  const out = [];\n  for (const input of items) {\n    const payloads = Array.isArray(input.json) ? input.json : [input.json];\n    for (const p of payloads) {\n      const lines = Array.isArray(p.value) ? p.value : [p];\n      for (const l of lines) {\n        // Map to ONLY the requested fields (with safe defaults)\n        out.push({\n          '@odata.etag': l['@odata.etag'] ?? null,\n          SalesOrderNumber: l.SalesOrderNumber ?? null,\n          ItemNumber: l.ItemNumber ?? l.ItemId ?? null,\n          LineNumber: (l.LineNumber ?? l.LineCreationSequenceNumber ?? null),\n          OrderedSalesQuantity: Number(l.OrderedSalesQuantity ?? l.SalesQty ?? 0),\n          FulfillmentStatus: l.FulfillmentStatus ?? 'Unknown',\n        });\n      }\n    }\n  }\n  // Filter any null SalesOrderNumber rows (cannot group)\n  return out.filter(x => x.SalesOrderNumber);\n}\n\nconst lines = normalizeToLines(items);\n\n// ---- Group by order, dedupe lines by SalesOrderNumber|LineNumber|ItemNumber ----\nconst groups = {};\nconst seen = new Set();\n\nfor (const l of lines) {\n  const orderNo = l.SalesOrderNumber;\n  const dedupeKey = `${orderNo}|${String(l.LineNumber)}|${String(l.ItemNumber)}`;\n  if (seen.has(dedupeKey)) continue;\n  seen.add(dedupeKey);\n\n  if (!groups[orderNo]) {\n    groups[orderNo] = {\n      SalesOrderNumber: orderNo,\n      Lines: [],\n      LineCount: 0,\n      TotalQtyOrdered: 0,\n      WarehouseReleaseHeader: 'Not released', // will recompute below\n    };\n  }\n\n  // Keep only requested fields in Lines[]\n  const lineOut = {\n    '@odata.etag': l['@odata.etag'],\n    SalesOrderNumber: l.SalesOrderNumber,\n    ItemNumber: l.ItemNumber,\n    LineNumber: l.LineNumber,\n    OrderedSalesQuantity: l.OrderedSalesQuantity,\n    FulfillmentStatus: l.FulfillmentStatus,\n  };\n\n  groups[orderNo].Lines.push(lineOut);\n  groups[orderNo].LineCount += 1;\n  groups[orderNo].TotalQtyOrdered += Number(l.OrderedSalesQuantity || 0);\n}\n\n// ---- Derive header status from line FulfillmentStatus (based only on provided field) ----\nfor (const g of Object.values(groups)) {\n  const anyKnown = g.Lines.some(x => x.FulfillmentStatus && x.FulfillmentStatus !== 'Unknown');\n  const allKnown = g.LineCount > 0 && g.Lines.every(x => x.FulfillmentStatus && x.FulfillmentStatus !== 'Unknown');\n  g.WarehouseReleaseHeader = allKnown ? 'Released' : anyKnown ? 'Partially released' : 'Not released';\n}\n\n// Return one item per order\nreturn Object.values(groups).map(g => ({ json: g }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1056,
+        272
+      ],
+      "id": "4cf65ca4-b4ea-47ff-8a3d-6d636563e3cd",
+      "name": "Parse_Sum"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $('environment settings').item.json.environment }}/data/SalesOrderHeadersV2(SalesOrderNumber='{{ $json.SalesOrderNumber }}',dataAreaId='2000')",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "DeliveryModeCode",
+              "value": "LTL"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1504,
+        176
+      ],
+      "id": "cc97dc27-1f9e-4c8c-bb7e-408caa1352e8",
+      "name": "LTL",
+      "credentials": {
+        "oAuth2Api": {
+          "id": "cn7MCLl9v50tsWog",
+          "name": "D365FO_TEST"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $('environment settings').item.json.environment }}/data/SalesOrderHeadersV2(SalesOrderNumber='{{ $json.SalesOrderNumber }}',dataAreaId='2000')",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "DeliveryModeCode",
+              "value": "FDX-GND"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1504,
+        368
+      ],
+      "id": "30e88227-082e-4bb8-b2b4-7ad3bc36686a",
+      "name": "Parcel",
+      "credentials": {
+        "oAuth2Api": {
+          "id": "cn7MCLl9v50tsWog",
+          "name": "D365FO_TEST"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $('environment settings').item.json.environment }}/data/SalesOrderHeadersV2(SalesOrderNumber='{{ $('TotalOrderedQty').item.json.Lines[0].SalesOrderNumber }}',dataAreaId='2000')",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "eSolFulfillmentStatus",
+              "value": "Completed"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1952,
+        272
+      ],
+      "id": "5e01e476-7108-4d45-aeca-eaebc676f9a0",
+      "name": "PATCH Completed",
+      "credentials": {
+        "oAuth2Api": {
+          "id": "cn7MCLl9v50tsWog",
+          "name": "D365FO_TEST"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "301ce829-c61d-4249-b229-d745e1b0fb8e",
+              "name": "environment",
+              "value": "https://esol-test.sandbox.operations.dynamics.com/",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -640,
+        112
+      ],
+      "id": "42dc1ed2-c9fb-4c5f-bc21-679e2fd1371d",
+      "name": "environment settings"
+    },
+    {
+      "parameters": {
+        "amount": 2
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        608,
+        272
+      ],
+      "id": "4083e822-96b2-4227-8c91-2fd4f3472852",
+      "name": "Wait",
+      "webhookId": "1f598ee0-4657-4c3b-8aa5-6de46bd498bd"
+    },
+    {
+      "parameters": {
+        "amount": 2
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1728,
+        272
+      ],
+      "id": "9b6153ce-4005-413b-a945-cc3c212fc585",
+      "name": "Wait1",
+      "webhookId": "96b32512-ae2a-4074-b217-04f95fca1448"
+    },
+    {
+      "parameters": {
+        "content": "Set enviroment URL in this step. This will be applied to all HTTP request steps.",
+        "height": 112,
+        "width": 176
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -752,
+        272
+      ],
+      "typeVersion": 1,
+      "id": "3d86fc73-0f37-4323-a2d2-b943a97d51c5",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "This step only takes the top 10 values. This will need to be removed before going live. "
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -384,
+        288
+      ],
+      "typeVersion": 1,
+      "id": "871669ab-b88d-4cd8-969f-de836dd1dfbd",
+      "name": "Sticky Note1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "environment settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "Delivery_ReasonCode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JsonParse_1": {
+      "main": [
+        [
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request SalesOrder Header": {
+      "main": [
+        [
+          {
+            "node": "JsonParse_1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request SalesLine": {
+      "main": [
+        [
+          {
+            "node": "Parse_Sum",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delivery_ReasonCode": {
+      "main": [
+        [
+          {
+            "node": "PATCH NO FULFILLMENT",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "PATCH InProgress",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TotalOrderedQty": {
+      "main": [
+        [
+          {
+            "node": "LTL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parcel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PATCH NO FULFILLMENT": {
+      "main": [
+        []
+      ]
+    },
+    "PATCH InProgress": {
+      "main": [
+        []
+      ]
+    },
+    "Parse_Sum": {
+      "main": [
+        [
+          {
+            "node": "TotalOrderedQty",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parcel": {
+      "main": [
+        [
+          {
+            "node": "Wait1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LTL": {
+      "main": [
+        [
+          {
+            "node": "Wait1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "environment settings": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request SalesOrder Header",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request SalesLine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PATCH Completed": {
+      "main": [
+        []
+      ]
+    },
+    "Wait1": {
+      "main": [
+        [
+          {
+            "node": "PATCH Completed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "dTyJT72kpCe7PDb7"
+  },
+  "versionId": "4697c3d0-362a-40c2-89e1-3c1232fd2d41",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "e65c52867f24607cc324fbb44c8b75c4181ffda9488518e1adc948f16b09efe2"
+  },
+  "id": "iRkn8ANCzHRKhwQZ",
+  "tags": []
+}
